@@ -45,11 +45,15 @@
     <div class="auth-card">
       <div class="auth-planet">🪐</div>
       <h2>Sign in to Streaker</h2>
-      <p class="auth-sub">Enter your email and we'll send you a magic link — no password needed. Your streaks sync to every device you sign in on.</p>
+      <p class="auth-sub">Sign in with your email and a password. Your streaks sync to every device you sign in on. New here? Create an account — it's instant.</p>
 
       <form id="authForm" class="auth-form">
         <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email" required />
-        <button type="submit" class="primary-btn" id="magicBtn">Send magic link ✨</button>
+        <input id="passwordInput" type="password" placeholder="Password (at least 6 characters)" autocomplete="current-password" minlength="6" required />
+        <div class="auth-buttons">
+          <button type="submit" class="primary-btn" id="loginBtn">Log in</button>
+          <button type="button" class="ghost-btn" id="signupBtn">Create account</button>
+        </div>
       </form>
       <p id="authMsg" class="auth-msg" hidden></p>
     </div>

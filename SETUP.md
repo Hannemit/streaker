@@ -23,15 +23,16 @@ Your live site: **https://hannemit.github.io/streaker/**
    - This creates the `streaks` table and the security rules that keep each user's
      data private.
 
-## 3. Turn on email magic-link login
+## 3. Turn on email + password login
 
-1. Left sidebar → **Authentication** → **Providers** → make sure **Email** is
-   enabled (it is by default). No password provider needed — magic links use email.
-2. Left sidebar → **Authentication** → **URL Configuration**:
-   - **Site URL:** `https://hannemit.github.io/streaker/`
-   - **Redirect URLs → Add URL:** `https://hannemit.github.io/streaker/**`
-   - (Optional, for local testing) also add: `http://localhost:8000/**`
-   - Save.
+1. Left sidebar → **Authentication** → **Providers** → **Email** → make sure it's
+   enabled (it is by default).
+2. **Important — turn OFF "Confirm email"** (same Email provider panel). This makes
+   sign-up instant and sends **no emails at all**, so you never hit email rate
+   limits. With it on, every new account has to click a confirmation email first.
+3. Left sidebar → **Authentication** → **URL Configuration** → set
+   **Site URL:** `https://hannemit.github.io/streaker/` and Save.
+   (No redirect URLs needed for password login.)
 
 ## 4. Paste your keys into the app
 
@@ -52,9 +53,9 @@ Your live site: **https://hannemit.github.io/streaker/**
 ## 5. Done — try it
 
 1. Open <https://hannemit.github.io/streaker/> (hard-refresh if it was open).
-2. Enter your email → **Send magic link** → open the email → you're in.
-3. Add a streak on your laptop, then sign in on your phone with the same email —
-   your streaks are there. 🎉
+2. Enter your email + a password → **Create account** → you're in instantly.
+3. Add a streak on your laptop, then **Log in** on your phone with the same email +
+   password — your streaks are there. 🎉
 
 Friends can do the same with their own email and get their own separate streaks.
 
@@ -62,9 +63,12 @@ Friends can do the same with their own email and get their own separate streaks.
 
 ## Notes & gotchas
 
-- **Magic-link emails on the free tier are rate-limited** (a few per hour) and can
-  land in **spam** — check there if it doesn't arrive. For heavier use you can plug
-  in your own email provider (SMTP) in Supabase settings later.
+- **With "Confirm email" off, no emails are sent**, so there are no rate limits to
+  hit — sign-up and login are instant. (Password *resets* would still use email, but
+  this app doesn't wire those up yet.)
+- **Forgot a password?** Since there's no reset flow in the app, an admin can set a
+  new one from the Supabase dashboard: **Authentication → Users → (the user) → …**,
+  or just delete the user and have them create the account again.
 - **You must open the app over http(s), not as a `file://` double-click** — browsers
   block JavaScript modules on `file://`. Use the live GitHub Pages URL, or for local
   testing run `python3 -m http.server 8000` and visit `http://localhost:8000`.

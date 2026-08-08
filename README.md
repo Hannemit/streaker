@@ -3,8 +3,8 @@
 A space-themed streak tracker. Keep your habits in orbit — "no screens after 9pm",
 "play piano", "run", whatever you're building.
 
-Streaks sync across all your devices via **magic-link login** (no passwords), and
-each person gets their own private streaks. The frontend is a single static page
+Streaks sync across all your devices via **email + password login**, and each
+person gets their own private streaks. The frontend is a single static page
 hosted on **GitHub Pages**; accounts + data live in **Supabase**.
 
 **Live site:** https://hannemit.github.io/streaker/
@@ -25,9 +25,9 @@ python3 -m http.server 8000
 
 ## Features
 
-- **Magic-link accounts** — sign in with just an email; streaks sync to every
-  device you log in on. Each user's data is private (enforced by Postgres Row
-  Level Security).
+- **Email + password accounts** — sign in and your streaks sync to every device
+  you log in on. Each user's data is private (enforced by Postgres Row Level
+  Security).
 - **Multiple streaks**, each with its own emoji "star" and orbit color.
 - **Daily check-in** with a satisfying rocket-launch + confetti celebration.
 - **Cosmic ranks** — streaks climb from Stardust → Ignition → Liftoff → Lunar →
@@ -47,7 +47,7 @@ python3 -m http.server 8000
 | Piece | Tech |
 |-------|------|
 | Frontend | Static HTML/CSS/JS (ES modules), hosted on GitHub Pages |
-| Auth | Supabase Auth — email magic link |
+| Auth | Supabase Auth — email + password |
 | Database | Supabase Postgres, table `streaks`, secured with Row Level Security |
 
 The Supabase JS client is loaded from a CDN and talks to Supabase directly from
