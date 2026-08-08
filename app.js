@@ -1,9 +1,15 @@
 /* ============================================================
-   Streaker — cosmic streak tracker
-   All state persists to localStorage. No backend, no accounts.
+   Streaker — cosmic streak tracker (cloud-synced)
+
+   Auth + storage are handled by Supabase. Each user only ever
+   sees their own rows (enforced by Row Level Security, see
+   schema.sql). Fill in config.js to connect.
    ============================================================ */
 
-const STORE_KEY = "streaker.v1";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+
+const LEGACY_KEY = "streaker.v1"; // pre-sync local data, offered for import
 
 const EMOJIS = ["🚀","🎹","📵","🏃","📚","🧘","💧","🥗","💪","😴","✍️","🎨",
                 "🧹","💰","🌱","☀️","🦷","🧠","🎸","📷","🐶","🌍","⭐","🔥"];
@@ -32,64 +38,45 @@ const todayKey = () => dayKey(new Date());
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const isWeekend = (d) => { const g = new Date(d).getDay(); return g === 0 || g === 6; };
 
-/* ---------------- State ---------------- */
-let state = load();
+/* ---------------- App state ---------------- */
+let state = { streaks: [] };
+let supabase = null;
+let user = null;
+let loadedForUser = null;
 
-function load() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (e) { /* ignore */ }
-  return { streaks: [] };
-}
-function save() {
-  localStorage.setItem(STORE_KEY, JSON.stringify(state));
-}
-function uid() { return Math.random().toString(36).slice(2, 9); }
+const el = (id) => document.getElementById(id);
+const configured = () =>
+  SUPABASE_URL && SUPABASE_ANON_KEY &&
+  !SUPABASE_URL.includes("YOUR-") && !SUPABASE_ANON_KEY.includes("YOUR-");
 
 /* ---------------- Streak math ---------------- */
-
-// A "required" day depends on cadence. For weekdays cadence, weekends don't
-// break the streak and aren't required.
 function isRequiredDay(cadence, date) {
   if (cadence === "weekdays") return !isWeekend(date);
   return true;
 }
 
-// Current streak: walk backwards from today, counting consecutive required
-// days that are checked. Today not being done yet does NOT break the streak
-// (you still have the rest of the day). Skipped non-required days are hops.
+// Current streak: walk backwards from today over required days. Today not yet
+// done does NOT break it (the day isn't over).
 function currentStreak(streak) {
   const done = new Set(streak.history);
   let count = 0;
   let cursor = new Date();
-
-  // If today is required but not done, start counting from yesterday so the
-  // streak stays alive until the day actually ends.
   if (isRequiredDay(streak.cadence, cursor) && !done.has(dayKey(cursor))) {
     cursor = addDays(cursor, -1);
   }
-
-  // Safety bound: don't loop more than ~5 years.
   for (let i = 0; i < 2000; i++) {
     const key = dayKey(cursor);
     if (!isRequiredDay(streak.cadence, cursor)) {
-      // Non-required day: hop over it (count it if done, ignore if not).
       if (done.has(key)) count++;
       cursor = addDays(cursor, -1);
       continue;
     }
-    if (done.has(key)) {
-      count++;
-      cursor = addDays(cursor, -1);
-    } else {
-      break;
-    }
+    if (done.has(key)) { count++; cursor = addDays(cursor, -1); }
+    else break;
   }
   return count;
 }
 
-// Longest streak ever, scanning all history chronologically.
 function longestStreak(streak) {
   if (!streak.history.length) return 0;
   const done = new Set(streak.history);
@@ -97,34 +84,241 @@ function longestStreak(streak) {
   let best = 0, run = 0;
   let cursor = new Date(sorted[0]);
   const end = new Date(sorted[sorted.length - 1]);
-
   while (cursor <= end) {
     const key = dayKey(cursor);
     if (!isRequiredDay(streak.cadence, cursor)) {
-      if (done.has(key)) run++;      // bonus day keeps run alive
+      if (done.has(key)) run++;
       cursor = addDays(cursor, 1);
       continue;
     }
     if (done.has(key)) { run++; best = Math.max(best, run); }
-    else { run = 0; }
+    else run = 0;
     cursor = addDays(cursor, 1);
   }
   return Math.max(best, run);
 }
 
-function rankFor(days) {
-  let r = RANKS[0];
-  for (const rank of RANKS) if (days >= rank.at) r = rank;
-  return r;
-}
-function nextRank(days) {
-  for (const rank of RANKS) if (rank.at > days) return rank;
-  return null;
+function rankFor(days) { let r = RANKS[0]; for (const x of RANKS) if (days >= x.at) r = x; return r; }
+function nextRank(days) { for (const x of RANKS) if (x.at > days) return x; return null; }
+
+/* ============================================================
+   Boot + auth
+   ============================================================ */
+init();
+
+async function init() {
+  if (!configured()) {
+    el("configNotice").hidden = false;
+    return;
+  }
+  supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+  });
+
+  wireEvents();
+
+  supabase.auth.onAuthStateChange((_event, session) => {
+    // Clean the magic-link tokens out of the URL bar after sign-in.
+    if (session && location.hash.includes("access_token")) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    applySession(session);
+  });
+
+  const { data } = await supabase.auth.getSession();
+  applySession(data.session);
 }
 
-/* ---------------- Rendering ---------------- */
-const el = (id) => document.getElementById(id);
+async function applySession(session) {
+  user = session?.user ?? null;
 
+  if (!user) {
+    loadedForUser = null;
+    state.streaks = [];
+    showLoggedOut();
+    return;
+  }
+
+  showLoggedIn();
+  if (loadedForUser !== user.id) {
+    loadedForUser = user.id;
+    await loadStreaks();
+    await maybeMigrateLegacy();
+  }
+}
+
+function showLoggedOut() {
+  el("authScreen").hidden = false;
+  el("appMain").hidden = true;
+  el("appActions").hidden = true;
+}
+function showLoggedIn() {
+  el("authScreen").hidden = true;
+  el("appMain").hidden = false;
+  el("appActions").hidden = false;
+  el("userChip").textContent = user.email || "signed in";
+}
+
+/* ---------------- Auth actions ---------------- */
+async function sendMagicLink(e) {
+  e.preventDefault();
+  const email = el("emailInput").value.trim();
+  if (!email) return;
+  const btn = el("magicBtn");
+  btn.disabled = true;
+  btn.textContent = "Sending…";
+
+  const emailRedirectTo = location.origin + location.pathname;
+  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo } });
+
+  btn.disabled = false;
+  btn.textContent = "Send magic link ✨";
+  const msg = el("authMsg");
+  msg.hidden = false;
+  if (error) {
+    msg.className = "auth-msg err";
+    msg.textContent = "⚠️ " + error.message;
+  } else {
+    msg.className = "auth-msg ok";
+    msg.textContent = `✨ Magic link sent to ${email}. Open it on this device to sign in.`;
+  }
+}
+
+async function logout() {
+  await supabase.auth.signOut();
+  toast("Signed out 👋");
+}
+
+/* ============================================================
+   Data layer (Supabase)
+   ============================================================ */
+async function loadStreaks() {
+  const { data, error } = await supabase
+    .from("streaks")
+    .select("*")
+    .order("sort", { ascending: true });
+  if (error) { toast("⚠️ Couldn't load your streaks"); return; }
+  state.streaks = (data || []).map((r) => ({ ...r, history: r.history || [] }));
+  render();
+}
+
+// Optimistically apply a local change, render, then persist. On failure,
+// reload from the server so the UI reflects the true state.
+async function persist(promise, failMsg) {
+  const { error } = await promise;
+  if (error) {
+    console.error(error);
+    toast("⚠️ " + (failMsg || "Sync failed") + " — reloading");
+    await loadStreaks();
+  }
+}
+
+/* ---------------- Actions ---------------- */
+async function toggleCheckin(id) {
+  const k = state.streaks.find((s) => s.id === id);
+  if (!k) return;
+  const key = todayKey();
+  const idx = k.history.indexOf(key);
+  const wasDone = idx !== -1;
+
+  if (wasDone) k.history.splice(idx, 1);
+  else k.history.push(key);
+
+  k.longest = Math.max(k.longest || 0, longestStreak(k));
+  render();
+
+  if (!wasDone) {
+    const cur = currentStreak(k);
+    const justRanked = RANKS.some((r) => r.at === cur && r.at > 0);
+    if (justRanked) {
+      const r = rankFor(cur);
+      celebrate(`${r.icon} ${r.name} unlocked — ${cur} day streak!`, k.color);
+    } else if (cur > 0 && cur === k.longest && cur >= 3) {
+      celebrate(`🏆 New personal best: ${cur} days!`, k.color);
+    } else {
+      toast(`✨ ${cur} day streak on “${k.name}”`);
+    }
+  } else {
+    toast("Removed today's check-in");
+  }
+
+  await persist(
+    supabase.from("streaks")
+      .update({ history: k.history, longest: k.longest, updated_at: new Date().toISOString() })
+      .eq("id", id),
+    "Couldn't save check-in"
+  );
+}
+
+async function createStreak(fields) {
+  const row = {
+    id: crypto.randomUUID(),
+    user_id: user.id,
+    name: fields.name,
+    cadence: fields.cadence,
+    emoji: fields.emoji,
+    color: fields.color,
+    history: [],
+    longest: 0,
+    created: todayKey(),
+    sort: Date.now(),
+  };
+  state.streaks.push(row);
+  render();
+  await persist(supabase.from("streaks").insert(row), "Couldn't create streak");
+}
+
+async function updateStreak(id, fields) {
+  const k = state.streaks.find((s) => s.id === id);
+  if (!k) return;
+  Object.assign(k, fields);
+  render();
+  await persist(
+    supabase.from("streaks").update({
+      name: fields.name, cadence: fields.cadence, emoji: fields.emoji, color: fields.color,
+      updated_at: new Date().toISOString(),
+    }).eq("id", id),
+    "Couldn't save changes"
+  );
+}
+
+async function removeStreak(id) {
+  state.streaks = state.streaks.filter((s) => s.id !== id);
+  render();
+  await persist(supabase.from("streaks").delete().eq("id", id), "Couldn't delete streak");
+}
+
+/* ---------------- Legacy import (one-time) ---------------- */
+async function maybeMigrateLegacy() {
+  if (state.streaks.length) return; // only when the cloud account is empty
+  let legacy;
+  try { legacy = JSON.parse(localStorage.getItem(LEGACY_KEY) || "null"); } catch { legacy = null; }
+  if (!legacy || !Array.isArray(legacy.streaks) || !legacy.streaks.length) return;
+
+  if (!confirm(`Found ${legacy.streaks.length} streak(s) saved on this device from before sync. Upload them to your account?`)) return;
+
+  const rows = legacy.streaks.map((k, i) => ({
+    id: crypto.randomUUID(),
+    user_id: user.id,
+    name: k.name || "Untitled",
+    cadence: k.cadence === "weekdays" ? "weekdays" : "daily",
+    emoji: k.emoji || "⭐",
+    color: k.color || COLORS[0],
+    history: Array.isArray(k.history) ? k.history : [],
+    longest: k.longest || 0,
+    created: k.created || todayKey(),
+    sort: Date.now() + i,
+  }));
+  const { error } = await supabase.from("streaks").insert(rows);
+  if (error) { toast("⚠️ Import failed"); return; }
+  localStorage.removeItem(LEGACY_KEY);
+  toast("🛸 Streaks imported to your account");
+  await loadStreaks();
+}
+
+/* ============================================================
+   Rendering
+   ============================================================ */
 function render() {
   renderOverview();
   renderStreaks();
@@ -157,15 +351,11 @@ function renderOverview() {
 }
 
 function heatmapHTML(streak, days = 91) {
-  // Show a trailing window of days, oldest -> newest, so grid columns read
-  // left (past) to right (now), rows = weekday.
   const done = new Set(streak.history);
   const cells = [];
   const start = addDays(new Date(), -(days - 1));
-  // pad to start on a Sunday for tidy columns
   const pad = new Date(start).getDay();
   for (let i = 0; i < pad; i++) cells.push('<div class="hm-cell" style="visibility:hidden"></div>');
-
   for (let i = 0; i < days; i++) {
     const d = addDays(start, i);
     const key = dayKey(d);
@@ -180,12 +370,7 @@ function heatmapHTML(streak, days = 91) {
 function renderStreaks() {
   const grid = el("streakGrid");
   const empty = el("emptyState");
-
-  if (!state.streaks.length) {
-    grid.innerHTML = "";
-    empty.hidden = false;
-    return;
-  }
+  if (!state.streaks.length) { grid.innerHTML = ""; empty.hidden = false; return; }
   empty.hidden = true;
 
   grid.innerHTML = state.streaks.map((k) => {
@@ -195,7 +380,7 @@ function renderStreaks() {
     const next = nextRank(cur);
     const doneToday = k.history.includes(todayKey());
 
-    let progHTML = "";
+    let progHTML;
     if (next) {
       const prev = rank.at;
       const pct = Math.max(4, Math.round(((cur - prev) / (next.at - prev)) * 100));
@@ -239,48 +424,12 @@ function renderStreaks() {
 }
 
 function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-/* ---------------- Actions ---------------- */
-
-function toggleCheckin(id) {
-  const k = state.streaks.find((s) => s.id === id);
-  if (!k) return;
-  const key = todayKey();
-  const idx = k.history.indexOf(key);
-  const wasDone = idx !== -1;
-
-  if (wasDone) {
-    k.history.splice(idx, 1);
-  } else {
-    k.history.push(key);
-  }
-
-  // Recompute longest whenever history changes.
-  const prevLongest = k.longest || 0;
-  k.longest = Math.max(prevLongest, longestStreak(k));
-  save();
-  render();
-
-  if (!wasDone) {
-    const cur = currentStreak(k);
-    // Celebrate on new rank thresholds or personal bests.
-    const justRanked = RANKS.some((r) => r.at === cur && r.at > 0);
-    if (justRanked) {
-      const r = rankFor(cur);
-      celebrate(`${r.icon} ${r.name} unlocked — ${cur} day streak!`, k.color);
-    } else if (cur > 0 && cur === k.longest && cur >= 3) {
-      celebrate(`🏆 New personal best: ${cur} days!`, k.color);
-    } else {
-      toast(`✨ ${cur} day streak on “${k.name}”`);
-    }
-  } else {
-    toast("Removed today's check-in");
-  }
-}
-
-/* ---------------- Modal (add/edit) ---------------- */
+/* ============================================================
+   Modal (add/edit)
+   ============================================================ */
 let editingId = null;
 let pick = { emoji: EMOJIS[0], color: COLORS[0] };
 
@@ -307,22 +456,9 @@ function submitStreak(e) {
   e.preventDefault();
   const name = el("nameInput").value.trim();
   if (!name) return;
-  const cadence = el("cadenceInput").value;
-
-  if (editingId) {
-    const k = state.streaks.find((s) => s.id === editingId);
-    Object.assign(k, { name, cadence, emoji: pick.emoji, color: pick.color });
-    k.longest = Math.max(k.longest || 0, longestStreak(k));
-  } else {
-    state.streaks.push({
-      id: uid(), name, cadence,
-      emoji: pick.emoji, color: pick.color,
-      history: [], longest: 0,
-      created: todayKey(),
-    });
-  }
-  save();
-  render();
+  const fields = { name, cadence: el("cadenceInput").value, emoji: pick.emoji, color: pick.color };
+  if (editingId) updateStreak(editingId, fields);
+  else createStreak(fields);
   closeModal();
 }
 
@@ -330,28 +466,34 @@ function deleteStreak() {
   if (!editingId) return;
   const k = state.streaks.find((s) => s.id === editingId);
   if (!confirm(`Delete “${k.name}”? This can't be undone.`)) return;
-  state.streaks = state.streaks.filter((s) => s.id !== editingId);
-  save();
-  render();
+  removeStreak(editingId);
   closeModal();
 }
 
 /* ---------------- Data import/export ---------------- */
 function openData() {
-  el("exportArea").value = JSON.stringify(state);
+  el("exportArea").value = JSON.stringify({ streaks: state.streaks });
   el("dataModal").hidden = false;
 }
 async function importData() {
-  const text = prompt("Paste your exported Streaker data:");
+  const text = prompt("Paste exported Streaker data to add those streaks to your account:");
   if (!text) return;
   try {
     const parsed = JSON.parse(text);
     if (!parsed || !Array.isArray(parsed.streaks)) throw new Error("bad");
-    state = parsed;
-    save();
-    render();
+    const rows = parsed.streaks.map((k, i) => ({
+      id: crypto.randomUUID(), user_id: user.id,
+      name: k.name || "Untitled",
+      cadence: k.cadence === "weekdays" ? "weekdays" : "daily",
+      emoji: k.emoji || "⭐", color: k.color || COLORS[0],
+      history: Array.isArray(k.history) ? k.history : [],
+      longest: k.longest || 0, created: k.created || todayKey(), sort: Date.now() + i,
+    }));
+    const { error } = await supabase.from("streaks").insert(rows);
+    if (error) throw error;
     el("dataModal").hidden = true;
-    toast("🛸 Galaxy restored");
+    toast("🛸 Streaks imported");
+    await loadStreaks();
   } catch (e) {
     toast("⚠️ Couldn't read that data");
   }
@@ -376,14 +518,10 @@ function celebrate(msg, color) {
   const layer = el("celebrate");
   layer.hidden = false;
   layer.innerHTML = "";
-
-  // Rocket
   const rocket = document.createElement("div");
   rocket.className = "rocket-launch";
   rocket.textContent = "🚀";
   layer.appendChild(rocket);
-
-  // Confetti
   const colors = [color, "#ffd76a", "#37e0ff", "#4ef0a3", "#ff5d94", "white"];
   for (let i = 0; i < 80; i++) {
     const c = document.createElement("div");
@@ -398,48 +536,52 @@ function celebrate(msg, color) {
   setTimeout(() => { layer.hidden = true; layer.innerHTML = ""; }, 3400);
 }
 
-/* ---------------- Event wiring ---------------- */
-el("addBtn").addEventListener("click", () => openModal(null));
-el("closeModal").addEventListener("click", closeModal);
-el("cancelBtn").addEventListener("click", closeModal);
-el("deleteBtn").addEventListener("click", deleteStreak);
-el("streakForm").addEventListener("submit", submitStreak);
-el("dataBtn").addEventListener("click", openData);
-el("closeData").addEventListener("click", () => (el("dataModal").hidden = true));
-el("importBtn").addEventListener("click", importData);
-el("copyExport").addEventListener("click", () => {
-  el("exportArea").select();
-  navigator.clipboard?.writeText(el("exportArea").value);
-  toast("Copied to clipboard");
-});
+/* ============================================================
+   Event wiring
+   ============================================================ */
+function wireEvents() {
+  el("authForm").addEventListener("submit", sendMagicLink);
+  el("logoutBtn").addEventListener("click", logout);
 
-// Emoji / color pickers (delegated)
-el("emojiPicker").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-emoji]"); if (!b) return;
-  pick.emoji = b.dataset.emoji;
-  [...el("emojiPicker").children].forEach((c) => c.classList.toggle("sel", c === b));
-});
-el("colorPicker").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-color]"); if (!b) return;
-  pick.color = b.dataset.color;
-  [...el("colorPicker").children].forEach((c) => c.classList.toggle("sel", c === b));
-});
+  el("addBtn").addEventListener("click", () => openModal(null));
+  el("closeModal").addEventListener("click", closeModal);
+  el("cancelBtn").addEventListener("click", closeModal);
+  el("deleteBtn").addEventListener("click", deleteStreak);
+  el("streakForm").addEventListener("submit", submitStreak);
+  el("dataBtn").addEventListener("click", openData);
+  el("closeData").addEventListener("click", () => (el("dataModal").hidden = true));
+  el("importBtn").addEventListener("click", importData);
+  el("copyExport").addEventListener("click", () => {
+    el("exportArea").select();
+    navigator.clipboard?.writeText(el("exportArea").value);
+    toast("Copied to clipboard");
+  });
 
-// Card actions (delegated)
-el("streakGrid").addEventListener("click", (e) => {
-  const check = e.target.closest("[data-check]");
-  const edit = e.target.closest("[data-edit]");
-  if (check) toggleCheckin(check.dataset.check);
-  if (edit) openModal(state.streaks.find((s) => s.id === edit.dataset.edit));
-});
+  el("emojiPicker").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-emoji]"); if (!b) return;
+    pick.emoji = b.dataset.emoji;
+    [...el("emojiPicker").children].forEach((c) => c.classList.toggle("sel", c === b));
+  });
+  el("colorPicker").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-color]"); if (!b) return;
+    pick.color = b.dataset.color;
+    [...el("colorPicker").children].forEach((c) => c.classList.toggle("sel", c === b));
+  });
 
-// Close modals on backdrop click / escape
-[el("modal"), el("dataModal")].forEach((m) => {
-  m.addEventListener("click", (e) => { if (e.target === m) m.hidden = true; });
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { el("modal").hidden = true; el("dataModal").hidden = true; }
-});
+  el("streakGrid").addEventListener("click", (e) => {
+    const check = e.target.closest("[data-check]");
+    const edit = e.target.closest("[data-edit]");
+    if (check) toggleCheckin(check.dataset.check);
+    if (edit) openModal(state.streaks.find((s) => s.id === edit.dataset.edit));
+  });
+
+  [el("modal"), el("dataModal")].forEach((m) => {
+    m.addEventListener("click", (e) => { if (e.target === m) m.hidden = true; });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { el("modal").hidden = true; el("dataModal").hidden = true; }
+  });
+}
 
 /* ---------------- Starfield canvas ---------------- */
 (function starfield() {
@@ -462,7 +604,6 @@ document.addEventListener("keydown", (e) => {
       sp: Math.random() * 0.02 + 0.004,
     }));
   }
-
   function frame() {
     ctx.clearRect(0, 0, w, h);
     for (const s of stars) {
@@ -475,11 +616,9 @@ document.addEventListener("keydown", (e) => {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-
-    // occasional shooting star
     if (!shooting && --shootTimer <= 0) {
       shootTimer = 260 + Math.random() * 500;
-      shooting = { x: Math.random() * w * 0.6, y: Math.random() * h * 0.4, len: 0, life: 0 };
+      shooting = { x: Math.random() * w * 0.6, y: Math.random() * h * 0.4, life: 0 };
     }
     if (shooting) {
       shooting.life++;
@@ -496,18 +635,15 @@ document.addEventListener("keydown", (e) => {
     }
     requestAnimationFrame(frame);
   }
-
   addEventListener("resize", resize);
   resize();
   frame();
 })();
 
-/* ---------------- Rollover: refresh at midnight ---------------- */
+/* ---------------- Refresh at midnight ---------------- */
 (function midnightWatch() {
   let last = todayKey();
   setInterval(() => {
-    if (todayKey() !== last) { last = todayKey(); render(); }
+    if (todayKey() !== last) { last = todayKey(); if (user) render(); }
   }, 30000);
 })();
-
-render();

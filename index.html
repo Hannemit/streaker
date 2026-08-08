@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🚀%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <!-- iOS "Add to Home Screen" support -->
+  <!-- "Add to Home Screen" support -->
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Streaker" />
@@ -30,12 +31,40 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <button id="dataBtn" class="ghost-btn" title="Import / export your data">☄️ Data</button>
-      <button id="addBtn" class="primary-btn">＋ New Streak</button>
+      <div id="appActions" class="topbar-actions" hidden>
+        <span id="userChip" class="user-chip" title="Signed in"></span>
+        <button id="dataBtn" class="ghost-btn" title="Import / export your data">☄️ Data</button>
+        <button id="addBtn" class="primary-btn">＋ New Streak</button>
+        <button id="logoutBtn" class="ghost-btn" title="Sign out">⏻</button>
+      </div>
     </div>
   </header>
 
-  <main>
+  <!-- Auth screen (shown when logged out) -->
+  <section id="authScreen" class="auth-screen" hidden>
+    <div class="auth-card">
+      <div class="auth-planet">🪐</div>
+      <h2>Sign in to Streaker</h2>
+      <p class="auth-sub">Enter your email and we'll send you a magic link — no password needed. Your streaks sync to every device you sign in on.</p>
+
+      <form id="authForm" class="auth-form">
+        <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email" required />
+        <button type="submit" class="primary-btn" id="magicBtn">Send magic link ✨</button>
+      </form>
+      <p id="authMsg" class="auth-msg" hidden></p>
+    </div>
+  </section>
+
+  <!-- Config notice (shown if Supabase isn't set up yet) -->
+  <section id="configNotice" class="auth-screen" hidden>
+    <div class="auth-card">
+      <div class="auth-planet">🛰️</div>
+      <h2>Almost there</h2>
+      <p class="auth-sub">Sync isn't configured yet. Add your Supabase URL and anon key to <code>config.js</code>, then reload. See <code>SETUP.md</code> for the 5-minute walkthrough.</p>
+    </div>
+  </section>
+
+  <main id="appMain" hidden>
     <!-- Overview constellation of stats -->
     <section id="overview" class="overview" aria-label="Overview stats"></section>
 
@@ -52,7 +81,7 @@
   </main>
 
   <footer class="footer">
-    <p>Built for orbit · Your data lives only in this browser</p>
+    <p>Built for orbit · Synced across your devices ✨</p>
   </footer>
 
   <!-- Add / edit streak modal -->
@@ -120,6 +149,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

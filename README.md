@@ -3,18 +3,20 @@
 A space-themed streak tracker. Keep your habits in orbit — "no screens after 9pm",
 "play piano", "run", whatever you're building.
 
-No accounts, no server, no build step. It's a single static page and all your data
-lives in your browser's `localStorage`.
+Streaks sync across all your devices via **magic-link login** (no passwords), and
+each person gets their own private streaks. The frontend is a single static page
+hosted on **GitHub Pages**; accounts + data live in **Supabase**.
 
-## Run it
+**Live site:** https://hannemit.github.io/streaker/
 
-Just open `index.html` in a browser:
+## Setup
 
-```sh
-xdg-open index.html      # Linux
-```
+Cloud sync needs a free Supabase project (one-time, ~5 min). See **[SETUP.md](SETUP.md)**
+for the step-by-step walkthrough, then fill your keys into `config.js`.
 
-Or serve it (nicer for phones on your network):
+## Run / develop locally
+
+Modules don't work from a `file://` double-click, so serve it over HTTP:
 
 ```sh
 python3 -m http.server 8000
@@ -23,6 +25,9 @@ python3 -m http.server 8000
 
 ## Features
 
+- **Magic-link accounts** — sign in with just an email; streaks sync to every
+  device you log in on. Each user's data is private (enforced by Postgres Row
+  Level Security).
 - **Multiple streaks**, each with its own emoji "star" and orbit color.
 - **Daily check-in** with a satisfying rocket-launch + confetti celebration.
 - **Cosmic ranks** — streaks climb from Stardust → Ignition → Liftoff → Lunar →
@@ -33,12 +38,18 @@ python3 -m http.server 8000
 - **Cadence options** — daily, or weekdays-only (weekends won't break the streak).
 - **Overview dashboard** — active streaks, done-today, longest live streak,
   all-time best, total check-ins.
-- **Import / export** your data as JSON to back up or move between devices.
+- **Import / export** your data as JSON.
 - **Animated starfield** background with twinkling stars and shooting stars.
-- Streaks survive midnight rollover automatically.
+- Installable to your phone's home screen (PWA manifest).
 
-## Notes
+## Architecture
 
-Data is stored per-browser under the key `streaker.v1`. Clearing site data wipes it,
-so use **☄️ Data → Export** to keep a backup. Two demo streaks are seeded on first
-visit — edit or delete them freely.
+| Piece | Tech |
+|-------|------|
+| Frontend | Static HTML/CSS/JS (ES modules), hosted on GitHub Pages |
+| Auth | Supabase Auth — email magic link |
+| Database | Supabase Postgres, table `streaks`, secured with Row Level Security |
+
+The Supabase JS client is loaded from a CDN and talks to Supabase directly from
+the browser — there's no server of our own to run. The `anon` key in `config.js`
+is public by design; data safety comes from the RLS policies in `schema.sql`.
