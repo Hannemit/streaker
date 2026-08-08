@@ -159,30 +159,52 @@ function showLoggedIn() {
   el("userChip").textContent = user.email || "signed in";
 }
 
-/* ---------------- Auth actions ---------------- */
-async function sendMagicLink(e) {
-  e.preventDefault();
-  const email = el("emailInput").value.trim();
-  if (!email) return;
-  const btn = el("magicBtn");
-  btn.disabled = true;
-  btn.textContent = "Sending…";
-
-  const emailRedirectTo = location.origin + location.pathname;
-  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo } });
-
-  btn.disabled = false;
-  btn.textContent = "Send magic link ✨";
+/* ---------------- Auth actions (email + password) ---------------- */
+function showAuthMsg(kind, text) {
   const msg = el("authMsg");
   msg.hidden = false;
-  if (error) {
-    msg.className = "auth-msg err";
-    msg.textContent = "⚠️ " + error.message;
-  } else {
-    msg.className = "auth-msg ok";
-    msg.textContent = `✨ Magic link sent to ${email}. Open it on this device to sign in.`;
-  }
+  msg.className = "auth-msg " + kind;
+  msg.textContent = text;
 }
+function setAuthBusy(busy) {
+  el("loginBtn").disabled = busy;
+  el("signupBtn").disabled = busy;
+}
+
+async function handleAuth(mode) {
+  const email = el("emailInput").value.trim();
+  const password = el("passwordInput").value;
+  if (!email || !password) return;
+  if (password.length < 6) { showAuthMsg("err", "⚠️ Password must be at least 6 characters."); return; }
+
+  setAuthBusy(true);
+  el(mode === "signup" ? "signupBtn" : "loginBtn").textContent =
+    mode === "signup" ? "Creating…" : "Logging in…";
+
+  let error;
+  if (mode === "signup") {
+    const { data, error: e } = await supabase.auth.signUp({ email, password });
+    error = e;
+    // If the project still requires email confirmation, no session is returned.
+    if (!error && !data.session) {
+      showAuthMsg("ok", "Account created — check your email to confirm, then log in. (Tip: disable 'Confirm email' in Supabase to skip this.)");
+      setAuthBusy(false);
+      el("signupBtn").textContent = "Create account";
+      return;
+    }
+  } else {
+    const { error: e } = await supabase.auth.signInWithPassword({ email, password });
+    error = e;
+  }
+
+  setAuthBusy(false);
+  el("loginBtn").textContent = "Log in";
+  el("signupBtn").textContent = "Create account";
+  if (error) showAuthMsg("err", "⚠️ " + error.message);
+  // On success, onAuthStateChange swaps in the app.
+}
+
+function loginSubmit(e) { e.preventDefault(); handleAuth("login"); }
 
 async function logout() {
   if (!confirm("Sign out of Streaker?\n\nYour streaks are safely saved to your account — they'll be right here when you sign back in with your email.")) return;
@@ -541,7 +563,8 @@ function celebrate(msg, color) {
    Event wiring
    ============================================================ */
 function wireEvents() {
-  el("authForm").addEventListener("submit", sendMagicLink);
+  el("authForm").addEventListener("submit", loginSubmit);
+  el("signupBtn").addEventListener("click", () => handleAuth("signup"));
   el("logoutBtn").addEventListener("click", logout);
 
   el("addBtn").addEventListener("click", () => openModal(null));

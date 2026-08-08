@@ -331,7 +331,8 @@ button { font-family: inherit; cursor: pointer; border: none; }
   font-size: 16px;
   padding: 14px;
 }
-.auth-form .primary-btn { padding: 14px; font-size: 15px; }
+.auth-buttons { display: flex; gap: 10px; }
+.auth-buttons button { flex: 1; padding: 14px; font-size: 15px; }
 .auth-msg {
   margin: 18px 0 0;
   padding: 12px 14px;
