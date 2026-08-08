@@ -185,6 +185,7 @@ async function sendMagicLink(e) {
 }
 
 async function logout() {
+  if (!confirm("Sign out of Streaker?\n\nYour streaks are safely saved to your account — they'll be right here when you sign back in with your email.")) return;
   await supabase.auth.signOut();
   toast("Signed out 👋");
 }
