@@ -13,5 +13,5 @@
 // See SETUP.md for the full 5-minute walkthrough.
 // ------------------------------------------------------------------
 
-export const SUPABASE_URL = "https://qqtspuqgpozyhotnknmq.supabase.co/rest/v1/";
+export const SUPABASE_URL = "https://qqtspuqgpozyhotnknmq.supabase.co";
 export const SUPABASE_ANON_KEY = "sb_publishable_NUWFhbe4RJbv_6grJSVwxA_FijlppND";
