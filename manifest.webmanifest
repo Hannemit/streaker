@@ -1,0 +1,19 @@
+{
+  "name": "Streaker · Cosmic Streak Tracker",
+  "short_name": "Streaker",
+  "description": "A space-themed habit streak tracker.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#05060f",
+  "theme_color": "#0a0a1f",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

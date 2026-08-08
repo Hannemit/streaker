@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a1f" />
+  <title>Streaker · Cosmic Streak Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🚀%3C/text%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <!-- iOS "Add to Home Screen" support -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Streaker" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+</head>
+<body>
+  <!-- Animated cosmos -->
+  <canvas id="starfield"></canvas>
+  <div class="nebula nebula-1"></div>
+  <div class="nebula nebula-2"></div>
+  <div class="nebula nebula-3"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">🚀</span>
+      <div class="brand-text">
+        <h1>Streaker</h1>
+        <p>Chart your cosmic consistency</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="dataBtn" class="ghost-btn" title="Import / export your data">☄️ Data</button>
+      <button id="addBtn" class="primary-btn">＋ New Streak</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Overview constellation of stats -->
+    <section id="overview" class="overview" aria-label="Overview stats"></section>
+
+    <!-- Streak cards -->
+    <section id="streakGrid" class="streak-grid" aria-label="Your streaks"></section>
+
+    <!-- Empty state -->
+    <section id="emptyState" class="empty-state" hidden>
+      <div class="empty-planet">🪐</div>
+      <h2>Your galaxy is empty</h2>
+      <p>Every habit is a star waiting to be lit. Launch your first streak to begin the journey.</p>
+      <button class="primary-btn" onclick="document.getElementById('addBtn').click()">＋ Launch your first streak</button>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Built for orbit · Your data lives only in this browser</p>
+  </footer>
+
+  <!-- Add / edit streak modal -->
+  <div id="modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h2 id="modalTitle">New Streak</h2>
+        <button class="icon-btn" id="closeModal" aria-label="Close">✕</button>
+      </div>
+      <form id="streakForm">
+        <label class="field">
+          <span>Name</span>
+          <input id="nameInput" type="text" maxlength="40" placeholder="e.g. No screens after 9pm" required autocomplete="off" />
+        </label>
+
+        <div class="field">
+          <span>Choose a star (emoji)</span>
+          <div id="emojiPicker" class="emoji-picker"></div>
+        </div>
+
+        <div class="field">
+          <span>Orbit color</span>
+          <div id="colorPicker" class="color-picker"></div>
+        </div>
+
+        <label class="field">
+          <span>Cadence</span>
+          <select id="cadenceInput">
+            <option value="daily">Daily</option>
+            <option value="weekdays">Weekdays only</option>
+          </select>
+        </label>
+
+        <div class="modal-foot">
+          <button type="button" id="deleteBtn" class="danger-btn" hidden>Delete</button>
+          <div class="spacer"></div>
+          <button type="button" id="cancelBtn" class="ghost-btn">Cancel</button>
+          <button type="submit" class="primary-btn">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Data modal -->
+  <div id="dataModal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dataTitle">
+      <div class="modal-head">
+        <h2 id="dataTitle">☄️ Data</h2>
+        <button class="icon-btn" id="closeData" aria-label="Close">✕</button>
+      </div>
+      <div class="field">
+        <span>Export — copy this to back up your galaxy</span>
+        <textarea id="exportArea" rows="5" readonly></textarea>
+      </div>
+      <div class="modal-foot">
+        <button id="copyExport" class="ghost-btn">Copy</button>
+        <div class="spacer"></div>
+        <button id="importBtn" class="primary-btn">Import from clipboard text…</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Celebration layer -->
+  <div id="celebrate" class="celebrate" hidden></div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
